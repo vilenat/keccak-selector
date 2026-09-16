@@ -85,3 +85,49 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| item.to_string()).collect()
+    }
+
+    #[test]
+    fn parses_signature_with_flags() {
+        let options = parse_args(&args(&["transfer(address,uint256)", "--json"])).unwrap();
+        assert_eq!(options.signature, "transfer(address,uint256)");
+        assert!(options.json);
+        assert!(!options.raw);
+    }
+
+    #[test]
+    fn rejects_unknown_flag() {
+        assert!(matches!(
+            parse_args(&args(&["--nope"])),
+            Err(RunError::Failure(_))
+        ));
+    }
+
+    #[test]
+    fn rejects_two_signatures() {
+        assert!(parse_args(&args(&["a()", "b()"])).is_err());
+    }
+
+    #[test]
+    fn rejects_missing_signature() {
+        assert!(matches!(
+            parse_args(&args(&["--raw"])),
+            Err(RunError::Failure(_))
+        ));
+    }
+
+    #[test]
+    fn help_returns_usage() {
+        assert!(matches!(
+            parse_args(&args(&["--help"])),
+            Err(RunError::Usage(_))
+        ));
+    }
+}
