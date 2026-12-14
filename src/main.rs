@@ -6,13 +6,14 @@ mod selector;
 use std::env;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: selector <signature> [--raw] [--json]\n\nexample: selector 'transfer(address,uint256)'";
+const USAGE: &str = "usage: selector <signature> [--raw] [--json] [--no-prefix]\n\nexample: selector 'transfer(address,uint256)'";
 
 #[derive(Debug)]
 struct Options {
     signature: String,
     raw: bool,
     json: bool,
+    no_prefix: bool,
 }
 
 #[derive(Debug)]
@@ -25,12 +26,14 @@ fn parse_args(args: &[String]) -> Result<Options, RunError> {
     let mut signature: Option<String> = None;
     let mut raw = false;
     let mut json = false;
+    let mut no_prefix = false;
 
     for arg in args {
         match arg.as_str() {
             "-h" | "--help" => return Err(RunError::Usage(USAGE.to_string())),
             "--raw" => raw = true,
             "--json" => json = true,
+            "--no-prefix" => no_prefix = true,
             flag if flag.starts_with('-') => {
                 return Err(RunError::Failure(format!("unknown flag {flag}")));
             }
@@ -44,7 +47,12 @@ fn parse_args(args: &[String]) -> Result<Options, RunError> {
     }
 
     let signature = signature.ok_or_else(|| RunError::Failure("missing signature".to_string()))?;
-    Ok(Options { signature, raw, json })
+    Ok(Options {
+        signature,
+        raw,
+        json,
+        no_prefix,
+    })
 }
 
 fn run(args: &[String]) -> Result<(), RunError> {
@@ -52,10 +60,15 @@ fn run(args: &[String]) -> Result<(), RunError> {
     let canonical = selector::parse_signature(&options.signature)
         .map_err(|err| RunError::Failure(err.to_string()))?;
     let digest = keccak::keccak256(canonical.as_bytes());
-    let selector_hex = selector::to_hex(&digest[..4]);
+    let prefixed = selector::to_hex(&digest[..4]);
+    let selector_out = if options.no_prefix {
+        prefixed.trim_start_matches("0x").to_string()
+    } else {
+        prefixed
+    };
 
     if options.json {
-        let mut line = format!("{{\"signature\":\"{canonical}\",\"selector\":\"{selector_hex}\"");
+        let mut line = format!("{{\"signature\":\"{canonical}\",\"selector\":\"{selector_out}\"");
         if options.raw {
             line.push_str(&format!(",\"hash\":\"{}\"", selector::to_hex(&digest)));
         }
@@ -64,7 +77,7 @@ fn run(args: &[String]) -> Result<(), RunError> {
         return Ok(());
     }
 
-    println!("{selector_hex}");
+    println!("{selector_out}");
     if options.raw {
         println!("{}", selector::to_hex(&digest));
     }
@@ -100,6 +113,13 @@ mod tests {
         assert_eq!(options.signature, "transfer(address,uint256)");
         assert!(options.json);
         assert!(!options.raw);
+        assert!(!options.no_prefix);
+    }
+
+    #[test]
+    fn parses_no_prefix_flag() {
+        let options = parse_args(&args(&["totalSupply()", "--no-prefix"])).unwrap();
+        assert!(options.no_prefix);
     }
 
     #[test]
